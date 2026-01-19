@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Monitor Dashboard</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🌐 Network Performance Monitor</h1>
+            <p class="subtitle">Real-time network monitoring & analytics</p>
+        </header>
+
+        <!-- Statistics Cards -->
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">Total Ping Tests</div>
+                <div class="stat-value" id="total-pings">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Avg Latency (24h)</div>
+                <div class="stat-value" id="avg-latency">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Avg Download (24h)</div>
+                <div class="stat-value" id="avg-download">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">Alerts (24h)</div>
+                <div class="stat-value" id="total-alerts">-</div>
+            </div>
+        </div>
+
+        <!-- Current Status -->
+        <section class="section">
+            <h2>📊 Current Status</h2>
+            <div id="current-status" class="status-grid">
+                <p>Loading...</p>
+            </div>
+        </section>
+
+        <!-- Speed Test Result -->
+        <section class="section">
+            <h2>🚀 Latest Speed Test</h2>
+            <div id="speed-test-result">
+                <p>No data yet...</p>
+            </div>
+        </section>
+
+        <!-- Charts -->
+        <section class="section">
+            <h2>📈 Latency History (24h)</h2>
+            <div id="latency-chart"></div>
+        </section>
+
+        <section class="section">
+            <h2>📊 Speed Test History</h2>
+            <div id="speed-chart"></div>
+        </section>
+
+        <!-- Recent Alerts -->
+        <section class="section">
+            <h2>🔔 Recent Alerts</h2>
+            <div id="alerts-list">
+                <p>No alerts...</p>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Auto refresh every 30 seconds
+        let refreshInterval = 30000;
+
+        // Load all data
+        function loadAllData() {
+            loadStatistics();
+            loadCurrentStatus();
+            loadLatencyChart();
+            loadSpeedChart();
+            loadAlerts();
+        }
+
+        // Load statistics
+        async function loadStatistics() {
+            try {
+                const response = await fetch('/api/statistics');
+                const data = await response.json();
+                
+                document.getElementById('total-pings').textContent = data.total_pings;
+                document.getElementById('avg-latency').textContent = data.avg_latency + ' ms';
+                document.getElementById('avg-download').textContent = data.avg_download + ' Mbps';
+                document.getElementById('total-alerts').textContent = data.total_alerts_24h;
+            } catch (error) {
+                console.error('Error loading statistics:', error);
+            }
+        }
+
+        // Load current status
+        async function loadCurrentStatus() {
+            try {
+                const response = await fetch('/api/current-status');
+                const data = await response.json();
+                
+                let html = '<div class="status-grid">';
+                
+                // Ping results
+                data.ping_results.forEach(result => {
+                    const statusClass = result.status === 'OK' ? 'status-ok' : 
+                                       result.status === 'SLOW' ? 'status-warning' : 'status-error';
+                    
+                    html += `
+                        <div class="status-item ${statusClass}">
+                            <strong>${result.target}</strong><br>
+                            Latency: ${result.latency ? result.latency.toFixed(2) + ' ms' : 'N/A'}<br>
+                            Loss: ${result.packet_loss.toFixed(0)}%<br>
+                            <small>${new Date(result.timestamp).toLocaleTimeString()}</small>
+                        </div>
+                    `;
+                });
+                
+                html += '</div>';
+                document.getElementById('current-status').innerHTML = html;
+                
+                // Speed test result
+                if (data.speed_result) {
+                    const speed = data.speed_result;
+                    document.getElementById('speed-test-result').innerHTML = `
+                        <div class="speed-result">
+                            <div class="speed-item">
+                                <span class="speed-label">Download</span>
+                                <span class="speed-value">${speed.download.toFixed(2)} Mbps</span>
+                            </div>
+                            <div class="speed-item">
+                                <span class="speed-label">Upload</span>
+                                <span class="speed-value">${speed.upload.toFixed(2)} Mbps</span>
+                            </div>
+                            <div class="speed-item">
+                                <span class="speed-label">Ping</span>
+                                <span class="speed-value">${speed.ping.toFixed(2)} ms</span>
+                            </div>
+                            <small>Last test: ${new Date(speed.timestamp).toLocaleString()}</small>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Error loading current status:', error);
+            }
+        }
+
+        // Load latency chart
+        async function loadLatencyChart() {
+            try {
+                // Load data for Google DNS (bisa ganti target lain)
+                const response = await fetch('/api/ping-history/Google DNS');
+                const data = await response.json();
+                
+                const timestamps = data.map(d => new Date(d.timestamp));
+                const latencies = data.map(d => d.latency);
+                
+                const trace = {
+                    x: timestamps,
+                    y: latencies,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: 'Latency',
+                    line: { color: '#3b82f6' }
+                };
+                
+                const layout = {
+                    title: 'Google DNS Latency',
+                    xaxis: { title: 'Time' },
+                    yaxis: { title: 'Latency (ms)' },
+                    height: 400
+                };
+                
+                Plotly.newPlot('latency-chart', [trace], layout);
+            } catch (error) {
+                console.error('Error loading latency chart:', error);
+            }
+        }
+
+        // Load speed chart
+        async function loadSpeedChart() {
+            try {
+                const response = await fetch('/api/speed-history');
+                const data = await response.json();
+                
+                const timestamps = data.map(d => new Date(d.timestamp));
+                const downloads = data.map(d => d.download);
+                const uploads = data.map(d => d.upload);
+                
+                const trace1 = {
+                    x: timestamps,
+                    y: downloads,
+                    type: 'bar',
+                    name: 'Download',
+                    marker: { color: '#10b981' }
+                };
+                
+                const trace2 = {
+                    x: timestamps,
+                    y: uploads,
+                    type: 'bar',
+                    name: 'Upload',
+                    marker: { color: '#f59e0b' }
+                };
+                
+                const layout = {
+                    title: 'Speed Test Results',
+                    xaxis: { title: 'Time' },
+                    yaxis: { title: 'Speed (Mbps)' },
+                    barmode: 'group',
+                    height: 400
+                };
+                
+                Plotly.newPlot('speed-chart', [trace1, trace2], layout);
+            } catch (error) {
+                console.error('Error loading speed chart:', error);
+            }
+        }
+
+        // Load alerts
+        async function loadAlerts() {
+            try {
+                const response = await fetch('/api/alerts');
+                const alerts = await response.json();
+                
+                if (alerts.length === 0) {
+                    document.getElementById('alerts-list').innerHTML = '<p>No alerts</p>';
+                    return;
+                }
+                
+                let html = '<div class="alerts-container">';
+                alerts.forEach(alert => {
+                    const severityClass = alert.severity === 'critical' ? 'alert-critical' : 'alert-warning';
+                    html += `
+                        <div class="alert-item ${severityClass}">
+                            <strong>${new Date(alert.timestamp).toLocaleString()}</strong><br>
+                            ${alert.message}
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                
+                document.getElementById('alerts-list').innerHTML = html;
+            } catch (error) {
+                console.error('Error loading alerts:', error);
+            }
+        }
+
+        // Initial load
+        loadAllData();
+
+        // Auto refresh
+        setInterval(loadAllData, refreshInterval);
+    </script>
+</body>
+</html>
